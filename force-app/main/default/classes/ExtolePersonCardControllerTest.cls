@@ -19,10 +19,10 @@ private class ExtolePersonCardControllerTest {
 
     @IsTest
     static void testPersonNotFoundReturnsEmptyCard() {
-        Test.setMock(
-            HttpCalloutMock.class,
+        RecordingMock mock = new RecordingMock(
             new ExtoleConfigurableMock().withDefault(200, '[]')
         );
+        Test.setMock(HttpCalloutMock.class, mock);
 
         Test.startTest();
         ExtolePersonCard.CardData result = ExtolePersonCardController.getCardData(
@@ -33,6 +33,74 @@ private class ExtolePersonCardControllerTest {
         System.assertEquals('nobody@example.com', result.email);
         System.assertEquals(false, result.hasAnyData);
         System.assertEquals(0, result.friends.size());
+        System.assertEquals(2, mock.endpoints.size());
+        System.assert(
+            mock.endpoints[0].contains('/v5/persons?identity_key_value='),
+            mock.endpoints[0]
+        );
+        System.assert(
+            mock.endpoints[1]
+                .contains('/v4/runtime-persons?email=nobody%40example.com'),
+            mock.endpoints[1]
+        );
+    }
+
+    // A program keyed on user id never matches the person search with an
+    // email, so the card finds the person by email instead.
+    @IsTest
+    static void testAPersonFoundOnlyByEmailIsLoaded() {
+        RecordingMock mock = new RecordingMock(
+            withPersonLookups(
+                new ExtoleConfigurableMock()
+                    .addPattern('/v5/persons?identity_key_value=', 200, '[]')
+                    .addPattern(
+                        '/v4/runtime-persons?email=advocate%40example.com&limit=1',
+                        200,
+                        '[{"id":"p_advocate","email":"advocate@example.com"}]'
+                    )
+                    .addPattern(
+                        '/v5/persons/p_advocate' + advocatesPageUrl(0),
+                        200,
+                        advocateRels(0, 1)
+                    )
+            )
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        ExtolePersonCard.CardData result = ExtolePersonCardController.getCardData(
+            'advocate@example.com'
+        );
+        Test.stopTest();
+
+        System.assertEquals(true, result.hasAnyData);
+        System.assertEquals(1, result.totalFriends);
+        System.assertEquals('p_f0', result.friendRefs[0].personId);
+        System.assert(
+            mock.endpoints[1].contains('/v4/runtime-persons?email='),
+            mock.endpoints[1]
+        );
+    }
+
+    @IsTest
+    static void testAPersonFoundByIdentityIsNotLookedUpByEmail() {
+        RecordingMock mock = new RecordingMock(manyFriendsMock(1));
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        ExtolePersonCard.CardData result = ExtolePersonCardController.getCardData(
+            'advocate@example.com'
+        );
+        Test.stopTest();
+
+        System.assertEquals(1, result.totalFriends);
+        for (String endpoint : mock.endpoints) {
+            System.assert(
+                !endpoint.contains('/v4/runtime-persons'),
+                'looked up by email after the person search found them: ' +
+                endpoint
+            );
+        }
     }
 
     @IsTest
