@@ -40,13 +40,15 @@ private class ExtolePersonCardControllerTest {
         );
         System.assert(
             mock.endpoints[1]
-                .contains('/v4/runtime-persons?email=nobody%40example.com'),
+                .contains(
+                    '/v5/persons?person_keys=email%3Anobody%40example.com&limit=1'
+                ),
             mock.endpoints[1]
         );
     }
 
-    // A program keyed on user id never matches the person search with an
-    // email, so the card finds the person by email instead.
+    // A program keyed on user id never matches identity_key_value with an
+    // email, so the card finds the person by the email person key instead.
     @IsTest
     static void testAPersonFoundOnlyByEmailIsLoaded() {
         RecordingMock mock = new RecordingMock(
@@ -54,7 +56,7 @@ private class ExtolePersonCardControllerTest {
                 new ExtoleConfigurableMock()
                     .addPattern('/v5/persons?identity_key_value=', 200, '[]')
                     .addPattern(
-                        '/v4/runtime-persons?email=advocate%40example.com&limit=1',
+                        '/v5/persons?person_keys=email%3Aadvocate%40example.com&limit=1',
                         200,
                         '[{"id":"p_advocate","email":"advocate@example.com"}]'
                     )
@@ -77,7 +79,7 @@ private class ExtolePersonCardControllerTest {
         System.assertEquals(1, result.totalFriends);
         System.assertEquals('p_f0', result.friendRefs[0].personId);
         System.assert(
-            mock.endpoints[1].contains('/v4/runtime-persons?email='),
+            mock.endpoints[1].contains('/v5/persons?person_keys=email%3A'),
             mock.endpoints[1]
         );
     }
@@ -96,7 +98,7 @@ private class ExtolePersonCardControllerTest {
         System.assertEquals(1, result.totalFriends);
         for (String endpoint : mock.endpoints) {
             System.assert(
-                !endpoint.contains('/v4/runtime-persons'),
+                !endpoint.contains('person_keys='),
                 'looked up by email after the person search found them: ' +
                 endpoint
             );

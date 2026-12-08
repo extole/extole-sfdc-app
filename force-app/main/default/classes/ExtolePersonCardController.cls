@@ -413,22 +413,21 @@ public with sharing class ExtolePersonCardController {
 
     // ── Private API helpers ───────────────────────────────────────────────────
 
-    // Finds the person by the record's email. The person search matches only
+    // Finds the person by the record's email. identity_key_value matches only
     // the program's identity key, so it finds a person by email only where
     // email is that key. A program keyed on user id (Extole Offers) never
-    // matches, so the email lookup finds those people.
+    // matches, so the search falls back to the email person key.
     private static String lookupPersonId(
         ExtoleConfig config,
         ExtoleClient client,
         String email
     ) {
-        String encoded = EncodingUtil.urlEncode(email, 'UTF-8');
         String personId = firstPersonId(
             config,
             client,
             ExtoleConstants.PEOPLE_PATH +
                 '?identity_key_value=' +
-                encoded +
+                EncodingUtil.urlEncode(email, 'UTF-8') +
                 '&limit=1'
         );
         if (personId != null)
@@ -436,9 +435,9 @@ public with sharing class ExtolePersonCardController {
         return firstPersonId(
             config,
             client,
-            ExtoleConstants.RUNTIME_PERSONS_PATH +
-                '?email=' +
-                encoded +
+            ExtoleConstants.PEOPLE_PATH +
+                '?person_keys=' +
+                EncodingUtil.urlEncode('email:' + email, 'UTF-8') +
                 '&limit=1'
         );
     }

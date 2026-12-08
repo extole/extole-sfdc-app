@@ -3,7 +3,6 @@ public class ExtoleConstants {
     public static final String BASE_URL                  = 'https://api.extole.io';
     public static final String EVENTS_PATH               = '/v6/async-events';
     public static final String PEOPLE_PATH               = '/v5/persons';
-    public static final String RUNTIME_PERSONS_PATH      = '/v4/runtime-persons';
     public static final String REWARDS_PATH              = '/rewards';
     public static final String CAMPAIGNS_SUMMARY_PATH    = '/v2/campaign-summaries';
     public static final String CAMPAIGNS_PATH            = '/v2/campaigns';
