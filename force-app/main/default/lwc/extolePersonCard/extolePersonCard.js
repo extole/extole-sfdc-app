@@ -13,7 +13,8 @@ import {
     referrerKey,
     mergeReferrers,
     detailsArgs,
-    attachRewards
+    attachRewards,
+    FRIENDS_HELP_TEXT
 } from 'c/extolePersonCardUtils';
 
 import LEAD_EMAIL from '@salesforce/schema/Lead.Email';
@@ -39,6 +40,7 @@ export default class ExtolePersonCard extends LightningElement {
         referredBy: false
     };
 
+    helpText = FRIENDS_HELP_TEXT;
     email = null;
     sfdcName = null;
     sfdcShareLink = null;
@@ -207,6 +209,10 @@ export default class ExtolePersonCard extends LightningElement {
         return (first + ' ' + last).trim() || this.card.email || '';
     }
 
+    get profileUrl() {
+        return this.card && this.card.profileUrl ? this.card.profileUrl : null;
+    }
+
     get initials() {
         return computeInitials(this.displayName);
     }
@@ -364,6 +370,11 @@ export default class ExtolePersonCard extends LightningElement {
             // handler's existing no-feedback behavior on failure.
         }
         document.body.removeChild(textarea);
+    }
+
+    // A click on the help icon shouldn't also collapse the section.
+    stopClick(event) {
+        event.stopPropagation();
     }
 
     toggleSection(event) {
