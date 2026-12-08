@@ -79,6 +79,7 @@ private class ExtolePersonCardControllerTest {
                 '{"name":"was_referred","label":"Was Referred","event_date":"2026-01-01"}]'
             )
             .addPattern('/v5/persons/p_referrer/steps', 200, '[]')
+            .addPattern('/v5/persons/p_referrer/rewards', 200, '[]')
             .addPattern(
                 '/v5/persons/p_friend',
                 200,
@@ -350,6 +351,16 @@ private class ExtolePersonCardControllerTest {
         String friendRelationships,
         String referrerRelationships
     ) {
+        return referrersMock(friendRelationships, referrerRelationships, '[]');
+    }
+
+    // referrerRewards answers every rewards read: the referrers' here, since
+    // nothing in these tests reads the advocate's own.
+    private static ExtoleConfigurableMock referrersMock(
+        String friendRelationships,
+        String referrerRelationships,
+        String referrerRewards
+    ) {
         return new ExtoleConfigurableMock()
             .addPattern(
                 '/v5/persons/p_advocate' + advocatesPageUrl(0),
@@ -365,6 +376,7 @@ private class ExtolePersonCardControllerTest {
                     '"last_name":{"name":"last_name","value":"Up","scope":"PUBLIC"}}'
             )
             .addPattern('/steps', 200, '[]')
+            .addPattern('/rewards?', 200, referrerRewards)
             .addPattern(
                 '/v5/persons?identity_key_value=',
                 200,
@@ -522,7 +534,8 @@ private class ExtolePersonCardControllerTest {
 
         Test.startTest();
         List<ExtolePersonCard.ReferredBy> out = ExtolePersonCardController.getReferrerDetails(
-            new List<String>{ 'p_r5', 'p_r6', 'p_r5' }
+            new List<String>{ 'p_r5', 'p_r6', 'p_r5' },
+            'p_advocate'
         );
         Test.stopTest();
 
@@ -539,6 +552,115 @@ private class ExtolePersonCardControllerTest {
         }
     }
 
+    // A reward a referrer earned, as the API returns it: the person it was
+    // for is in data.other_person_id.
+    private static String referrerReward(
+        String forPerson,
+        String program,
+        String state
+    ) {
+        return '{"id":"rw_' +
+            forPerson +
+            '","program":"' +
+            program +
+            '","state":"' +
+            state +
+            '","face_value":5,"face_value_type":"USD",' +
+            '"earned_date":"2026-11-18T08:21:25.891-08:00",' +
+            '"data":{"other_person_id":{"name":"other_person_id","value":"' +
+            forPerson +
+            '"}}}';
+    }
+
+    @IsTest
+    static void testAReferrerRowShowsTheRewardTheReferrerEarnedForThisPerson() {
+        // p_r0 earned $5 for this person in prog-a, and a reward for someone
+        // else, which has to be ignored.
+        Test.setMock(
+            HttpCalloutMock.class,
+            referrersMock(
+                '[]',
+                '[' + referrerRel('p_r0', 'prog-a', 'r0@example.com') + ']',
+                '[' +
+                    referrerReward('p_someone_else', 'prog-a', 'FULFILLED') +
+                    ',' +
+                    referrerReward('p_advocate', 'prog-a', 'FULFILLED') +
+                    ']'
+            )
+        );
+
+        Test.startTest();
+        ExtolePersonCard.CardData result = ExtolePersonCardController.getCardData(
+            'advocate@example.com'
+        );
+        Test.stopTest();
+
+        Map<String, ExtolePersonCard.Reward> rewards = result.referrers[0]
+            .rewardByProgram;
+        System.assertEquals('p_advocate', result.personId);
+        System.assertEquals(1, rewards.size());
+        System.assertEquals('$5', rewards.get('prog-a').amountLabel);
+        System.assertEquals('FULFILLED', rewards.get('prog-a').state);
+    }
+
+    @IsTest
+    static void testAReferrerRewardThatIsNotEarnedOrIsForAnotherProgramIsLeftOut() {
+        Test.setMock(
+            HttpCalloutMock.class,
+            referrersMock(
+                '[]',
+                '[' + referrerRel('p_r0', 'prog-a', 'r0@example.com') + ']',
+                '[' +
+                    referrerReward('p_advocate', 'prog-a', 'FAILED') +
+                    ',' +
+                    referrerReward('p_advocate', 'prog-b', 'FULFILLED') +
+                    ']'
+            )
+        );
+
+        Test.startTest();
+        ExtolePersonCard.CardData result = ExtolePersonCardController.getCardData(
+            'advocate@example.com'
+        );
+        Test.stopTest();
+
+        Map<String, ExtolePersonCard.Reward> rewards = result.referrers[0]
+            .rewardByProgram;
+        System.assertEquals(null, rewards.get('prog-a'));
+        System.assertEquals('FULFILLED', rewards.get('prog-b').state);
+    }
+
+    @IsTest
+    static void testReferrerDetailsReadsTheRewardsForThePersonItIsGiven() {
+        Test.setMock(
+            HttpCalloutMock.class,
+            referrersMock(
+                '[]',
+                '[]',
+                '[' + referrerReward('p_advocate', 'prog-a', 'EARNED') + ']'
+            )
+        );
+
+        Test.startTest();
+        List<ExtolePersonCard.ReferredBy> asked = ExtolePersonCardController.getReferrerDetails(
+            new List<String>{ 'p_r5' },
+            'p_advocate'
+        );
+        List<ExtolePersonCard.ReferredBy> other = ExtolePersonCardController.getReferrerDetails(
+            new List<String>{ 'p_r5' },
+            'p_nobody'
+        );
+        List<ExtolePersonCard.ReferredBy> none = ExtolePersonCardController.getReferrerDetails(
+            new List<String>{ 'p_r5' },
+            null
+        );
+        Test.stopTest();
+
+        System.assertEquals('EARNED', asked[0].rewardByProgram.get('prog-a').state);
+        System.assertEquals(null, other[0].rewardByProgram);
+        System.assertEquals(null, none[0].rewardByProgram);
+    }
+
     @IsTest
     static void testReferrerDetailsKeepsAReferrerWhoseLookupFails() {
         Test.setMock(
@@ -548,7 +670,8 @@ private class ExtolePersonCardControllerTest {
 
         Test.startTest();
         List<ExtolePersonCard.ReferredBy> out = ExtolePersonCardController.getReferrerDetails(
-            new List<String>{ 'p_r5' }
+            new List<String>{ 'p_r5' },
+            'p_advocate'
         );
         Test.stopTest();
 
@@ -1278,5 +1401,633 @@ private class ExtolePersonCardControllerTest {
 
         System.assertEquals(0, result.advocateAmounts.size());
         System.assertEquals(1, result.friendRefs.size());
+    }
+
+    // ── Offers: the programs a person is in themselves ────────────────────────
+
+    private static final String OWN_STEPS_URL = '/v5/persons/p_own/steps?journey_names=PARTICIPANT&is_primary=true&limit=100&offset=0';
+
+    private static String ownReward(String program, String state) {
+        return '{"id":"r_own","state":"' +
+            state +
+            '","face_value":5,"face_value_type":"USD",' +
+            '"earned_date":"2026-11-18T14:51:18.936-08:00","program":"' +
+            program +
+            '",' +
+            '"data":{"rewardee_role":{"name":"rewardee_role","value":"participant"}}}';
+    }
+
+    private static String ownStep(String name, String program, String stamp) {
+        return '{"name":"' +
+            name +
+            '","program":"' +
+            program +
+            '","event_date":"' +
+            stamp +
+            '","journey_name":"PARTICIPANT"}';
+    }
+
+    private static String ownDecision(
+        String keyName,
+        String keyValue,
+        String program,
+        String state
+    ) {
+        return '[{"name":"reward_evaluated","program":"' +
+            program +
+            '","event_date":"2026-11-18T12:00:00.000-08:00",' +
+            '"journey_key":{"name":"' +
+            keyName +
+            '","value":"' +
+            keyValue +
+            '"},' +
+            '"data":{"state":{"scope":"PRIVATE","value":"' +
+            state +
+            '"}}}]';
+    }
+
+    // A person with one referral program (refer-program) and whatever else
+    // the test serves for them.
+    private static ExtoleConfigurableMock offersMock(
+        String rewards,
+        String decisions,
+        String steps
+    ) {
+        return offersMock(
+            rewards,
+            decisions,
+            steps,
+            '[{"program_label":"own-offer","campaign_id":"c_own","state":"LIVE"}]'
+        );
+    }
+
+    private static ExtoleConfigurableMock offersMock(
+        String rewards,
+        String decisions,
+        String steps,
+        String campaignSummaries
+    ) {
+        return new ExtoleConfigurableMock()
+            .addPattern(
+                decisionsUrl(0).replace('/steps', '/v5/persons/p_own/steps'),
+                200,
+                decisions
+            )
+            .addPattern(OWN_STEPS_URL, 200, steps)
+            .addPattern(
+                '/v5/persons/p_own/rewards?limit=100&offset=0',
+                200,
+                rewards
+            )
+            .addPattern(
+                '/v5/persons/p_own' + REFERRERS_URL,
+                200,
+                '[{"my_role":"FRIEND","other_person_id":"p_ref","program":"refer-program"}]'
+            )
+            .addPattern(
+                '/v5/persons?identity_key_value=',
+                200,
+                '[{"id":"p_own"}]'
+            )
+            .addPattern('/v2/campaign-summaries', 200, campaignSummaries)
+            .addPattern(
+                '/v2/campaigns/c_own/controllers/built',
+                200,
+                '[{"name":"opportunity_closedwon","journey_names":["PARTICIPANT"]},' +
+                    '{"name":"second_step","journey_names":["PARTICIPANT"]},' +
+                    '{"name":"reward_evaluated","journey_names":["participant_reward"]}]'
+            )
+            .addPattern(
+                '/v2/campaigns/c_own/flow-steps/built',
+                200,
+                '[{"flow_path":"/business-events","step_name":"opportunity_closedwon","name":"Closed Won","sequence":1},' +
+                '{"flow_path":"/business-events","step_name":"second_step","name":"Second Step","sequence":2}]'
+            )
+            .withDefault(200, '[]');
+    }
+
+    private static ExtolePersonCard.OffersData offersFor(
+        ExtoleConfigurableMock mock
+    ) {
+        Test.setMock(HttpCalloutMock.class, mock);
+        Test.startTest();
+        ExtolePersonCard.OffersData result = ExtolePersonCardController.getOffersData(
+            'own@example.com'
+        );
+        Test.stopTest();
+        return result;
+    }
+
+    @IsTest
+    static void testBlankEmailReturnsNoOffers() {
+        ExtolePersonCard.OffersData result = ExtolePersonCardController.getOffersData(
+            ''
+        );
+
+        System.assertEquals(false, result.hasAnyData);
+        System.assertEquals(0, result.programs.size());
+    }
+
+    @IsTest
+    static void testAPersonExtoleDoesNotKnowHasNoOffers() {
+        ExtolePersonCard.OffersData result = offersFor(
+            new ExtoleConfigurableMock().withDefault(200, '[]')
+        );
+
+        System.assertEquals(false, result.hasAnyData);
+    }
+
+    @IsTest
+    static void testAnOwnOfferShowsItsRewardAndEveryStepOfItsProgram() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[' + ownReward('own-offer', 'FULFILLED') + ']',
+                '[]',
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']'
+            )
+        );
+
+        System.assertEquals(true, result.hasAnyData);
+        System.assertEquals(1, result.programs.size());
+        ExtolePersonCard.OwnProgram op = result.programs[0];
+        System.assertEquals('own-offer', op.program);
+        System.assertEquals('rewarded', op.status);
+        System.assertEquals('$5', op.reward.amountLabel);
+        System.assertEquals(2, op.steps.size());
+        System.assertEquals('Closed Won', op.steps[0].label);
+        System.assertNotEquals(null, op.steps[0].dateCompleted);
+        System.assertEquals('Second Step', op.steps[1].label);
+        System.assertEquals(null, op.steps[1].dateCompleted);
+    }
+
+    @IsTest
+    static void testAProgramThatReferredThePersonIsNotAnOffer() {
+        // refer-program referred this person, so it belongs to the person
+        // card, even though the person has a step and a reward in it.
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[' + ownReward('refer-program', 'EARNED') + ']',
+                '[]',
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'refer-program',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ',' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']'
+            )
+        );
+
+        System.assertEquals(1, result.programs.size());
+        System.assertEquals('own-offer', result.programs[0].program);
+    }
+
+    @IsTest
+    static void testAFriendsRewardIsNotThePersonsOwn() {
+        // The reward is for referring p_friend, so the person has not been
+        // rewarded in own-offer.
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[{"id":"r1","state":"EARNED","face_value":25,"face_value_type":"usd","program":"own-offer",' +
+                '"data":{"other_person_id":{"name":"other_person_id","value":"p_friend"}}}]',
+                '[]',
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']'
+            )
+        );
+
+        System.assertEquals(1, result.programs.size());
+        System.assertEquals(null, result.programs[0].reward);
+        System.assertEquals('pending', result.programs[0].status);
+    }
+
+    @IsTest
+    static void testAnOfferWithNoDecisionIsPendingAndKeepsItsCompletedSteps() {
+        // No campaign to read the steps from: only the completed one shows.
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[]',
+                '[]',
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']',
+                '[]'
+            )
+        );
+
+        System.assertEquals('pending', result.programs[0].status);
+        System.assertEquals(1, result.programs[0].steps.size());
+        System.assertEquals(
+            'opportunity_closedwon',
+            result.programs[0].steps[0].name
+        );
+    }
+
+    private static ExtoleConfigurableMock ownAmountsMock(
+        String rewards,
+        String components
+    ) {
+        return offersMock(
+                rewards,
+                '[]',
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']'
+            )
+            .addPattern(
+                '/v6/reward-suppliers/built',
+                200,
+                '[{"id":"s1","face_value":5,"face_value_type":"USD"},' +
+                '{"id":"s2","face_value":10,"face_value_type":"USD"}]'
+            )
+            .addPattern('/v2/campaigns/c_own/components', 200, components);
+    }
+
+    @IsTest
+    static void testAPendingOfferShowsWhatTheParticipantRolePays() {
+        // The advocate role pays $10; only the participant's $5 is the
+        // person's own.
+        ExtolePersonCard.OffersData result = offersFor(
+            ownAmountsMock(
+                '[]',
+                '[' +
+                    role('rp', 'participant') +
+                    ',' +
+                    role('ra', 'advocate') +
+                    ',' +
+                    reward('own_reward', 'rp', 's1') +
+                    ',' +
+                    reward('friend_reward', 'ra', 's2') +
+                    ']'
+            )
+        );
+
+        System.assertEquals('pending', result.programs[0].status);
+        System.assertEquals('$5', result.programs[0].amountLabel);
+    }
+
+    @IsTest
+    static void testNoSingleParticipantRewardMeansNoAmount() {
+        ExtolePersonCard.OffersData result = offersFor(
+            ownAmountsMock(
+                '[]',
+                '[' +
+                    role('rp', 'participant') +
+                    ',' +
+                    reward('r1', 'rp', 's1') +
+                    ',' +
+                    reward('r2', 'rp', 's2') +
+                    ']'
+            )
+        );
+
+        System.assertEquals(null, result.programs[0].amountLabel);
+    }
+
+    @IsTest
+    static void testARewardedOfferNeedsNoProgramAmount() {
+        ExtolePersonCard.OffersData result = offersFor(
+            ownAmountsMock(
+                '[' + ownReward('own-offer', 'FULFILLED') + ']',
+                '[' +
+                    role('rp', 'participant') +
+                    ',' +
+                    reward('r1', 'rp', 's1') +
+                    ']'
+            )
+        );
+
+        System.assertEquals('rewarded', result.programs[0].status);
+        System.assertEquals(null, result.programs[0].amountLabel);
+    }
+
+    @IsTest
+    static void testADeclineOfThePersonShowsEvenWithoutAStep() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[]',
+                ownDecision(
+                    'identity_person_id',
+                    'p_own',
+                    'own-offer',
+                    'declined'
+                ),
+                '[]'
+            )
+        );
+
+        System.assertEquals(1, result.programs.size());
+        System.assertEquals('declined', result.programs[0].status);
+    }
+
+    @IsTest
+    static void testADeclineOfAFriendIsNotThePersonsOwn() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[]',
+                ownDecision(
+                    'identity_person_id',
+                    'p_friend',
+                    'own-offer',
+                    'declined'
+                ),
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']'
+            )
+        );
+
+        System.assertEquals('pending', result.programs[0].status);
+    }
+
+    @IsTest
+    static void testADecisionNotKeyedByAPersonLeavesTheOfferStatusUnknown() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[]',
+                ownDecision('step_event_id', 'e1', 'own-offer', 'declined'),
+                '[' +
+                    ownStep(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00'
+                    ) +
+                    ']'
+            )
+        );
+
+        System.assertEquals(1, result.programs.size());
+        System.assertEquals(null, result.programs[0].status);
+    }
+
+    @IsTest
+    static void testAFailedRewardReadLeavesTheOfferStatusUnknown() {
+        ExtolePersonCard.OffersData result = offersFor(
+            new ExtoleConfigurableMock()
+                .addPattern('/v5/persons/p_own/rewards', 500, '{}')
+                .addPattern(
+                    OWN_STEPS_URL,
+                    200,
+                    '[' +
+                        ownStep(
+                            'opportunity_closedwon',
+                            'own-offer',
+                            '2026-11-18T14:51:18.701-08:00'
+                        ) +
+                        ']'
+                )
+                .addPattern(
+                    '/v5/persons?identity_key_value=',
+                    200,
+                    '[{"id":"p_own"}]'
+                )
+                .withDefault(200, '[]')
+        );
+
+        System.assertEquals(1, result.programs.size());
+        System.assertEquals(null, result.programs[0].status);
+    }
+
+    @IsTest
+    static void testNoOffersWhenTheReferralsCannotBeRead() {
+        // Can't tell an offer from a referral, so nothing is shown.
+        ExtolePersonCard.OffersData result = offersFor(
+            new ExtoleConfigurableMock()
+                .addPattern('/relationships', 500, '{}')
+                .addPattern(
+                    OWN_STEPS_URL,
+                    200,
+                    '[' +
+                        ownStep(
+                            'opportunity_closedwon',
+                            'own-offer',
+                            '2026-11-18T14:51:18.701-08:00'
+                        ) +
+                        ']'
+                )
+                .addPattern(
+                    '/v5/persons?identity_key_value=',
+                    200,
+                    '[{"id":"p_own"}]'
+                )
+                .withDefault(200, '[]')
+        );
+
+        System.assertEquals(false, result.hasAnyData);
+    }
+
+    private static ExtolePersonCard.CardData cardFor(
+        ExtoleConfigurableMock mock
+    ) {
+        Test.setMock(HttpCalloutMock.class, mock);
+        Test.startTest();
+        ExtolePersonCard.CardData result = ExtolePersonCardController.getCardData(
+            'advocate@example.com'
+        );
+        Test.stopTest();
+        return result;
+    }
+
+    @IsTest
+    static void testProfileLinkCarriesTheClientIdFromTheToken() {
+        ExtolePersonCard.CardData result = cardFor(
+            new ExtoleConfigurableMock()
+                .addPattern(
+                    '/v4/tokens',
+                    200,
+                    '{"type":"USER","client_id":"1214577210","scopes":["CLIENT_ADMIN"]}'
+                )
+                .addPattern(
+                    '/v5/persons?identity_key_value=',
+                    200,
+                    '[{"id":"p_advocate"}]'
+                )
+                .withDefault(200, '[]')
+        );
+
+        System.assertEquals(
+            'https://my.extole.com/profiles/view/p_advocate?client_id=1214577210',
+            result.profileUrl
+        );
+    }
+
+    @IsTest
+    static void testProfileLinkStillWorksWhenTheTokenLookupFails() {
+        ExtolePersonCard.CardData result = cardFor(
+            new ExtoleConfigurableMock()
+                .addPattern('/v4/tokens', 403, '{"code":"access_denied"}')
+                .addPattern(
+                    '/v5/persons?identity_key_value=',
+                    200,
+                    '[{"id":"p_advocate"}]'
+                )
+                .withDefault(200, '[]')
+        );
+
+        System.assertEquals(
+            'https://my.extole.com/profiles/view/p_advocate',
+            result.profileUrl
+        );
+    }
+
+    @IsTest
+    static void testProfileLinkReadsTheClientIdFromAListToo() {
+        ExtolePersonCard.CardData result = cardFor(
+            new ExtoleConfigurableMock()
+                .addPattern('/v4/tokens', 200, '[{"client_id":"42"}]')
+                .addPattern(
+                    '/v5/persons?identity_key_value=',
+                    200,
+                    '[{"id":"p_advocate"}]'
+                )
+                .withDefault(200, '[]')
+        );
+
+        System.assert(result.profileUrl.endsWith('?client_id=42'));
+    }
+
+    @IsTest
+    static void testProfileUrlEncodesIdsAndSkipsBlankPerson() {
+        System.assertEquals(
+            null,
+            ExtolePersonCardController.profileUrl('', '1')
+        );
+        System.assertEquals(
+            'https://my.extole.com/profiles/view/a%2Fb?client_id=c%26d',
+            ExtolePersonCardController.profileUrl('a/b', 'c&d')
+        );
+    }
+
+    @IsTest
+    static void testAPersonExtoleDoesNotKnowHasNoProfileLink() {
+        ExtolePersonCard.CardData result = cardFor(
+            new ExtoleConfigurableMock().withDefault(200, '[]')
+        );
+
+        System.assertEquals(null, result.profileUrl);
+    }
+
+    @IsTest
+    static void testOffersCarryTheSameProfileLink() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock('[]', '[]', '[]')
+                .addPattern(
+                    '/v4/tokens',
+                    200,
+                    '{"type":"USER","client_id":"1214577210"}'
+                )
+        );
+
+        System.assertEquals(
+            'https://my.extole.com/profiles/view/p_own?client_id=1214577210',
+            result.profileUrl
+        );
+    }
+
+    private static String ownStepWithQuality(
+        String name,
+        String program,
+        String stamp,
+        String quality
+    ) {
+        return ownStep(name, program, stamp)
+            .replace(
+                '"journey_name"',
+                '"quality":"' + quality + '","journey_name"'
+            );
+    }
+
+    @IsTest
+    static void testAStepThatFailedQualityIsMarkedFailedAndKeepsItsDate() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[]',
+                '[]',
+                '[' +
+                    ownStepWithQuality(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00',
+                        'LOW'
+                    ) +
+                    ']'
+            )
+        );
+
+        ExtolePersonCard.JourneyStep step = result.programs[0].steps[0];
+        System.assertEquals(true, step.failed);
+        System.assertNotEquals(null, step.dateCompleted);
+        System.assertEquals(false, result.programs[0].steps[1].failed);
+    }
+
+    @IsTest
+    static void testAStepIsFailedOnlyWhenEveryOccurrenceFailedQuality() {
+        ExtolePersonCard.OffersData result = offersFor(
+            offersMock(
+                '[]',
+                '[]',
+                '[' +
+                    ownStepWithQuality(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-18T14:51:18.701-08:00',
+                        'HIGH'
+                    ) +
+                    ',' +
+                    ownStepWithQuality(
+                        'opportunity_closedwon',
+                        'own-offer',
+                        '2026-11-19T14:51:18.701-08:00',
+                        'LOW'
+                    ) +
+                    ',' +
+                    ownStepWithQuality(
+                        'second_step',
+                        'own-offer',
+                        '2026-11-19T14:51:18.701-08:00',
+                        'LOW'
+                    ) +
+                    ',' +
+                    ownStepWithQuality(
+                        'second_step',
+                        'own-offer',
+                        '2026-11-20T14:51:18.701-08:00',
+                        'LOW'
+                    ) +
+                    ']'
+            )
+        );
+
+        System.assertEquals(false, result.programs[0].steps[0].failed);
+        System.assertEquals(true, result.programs[0].steps[1].failed);
     }
 }

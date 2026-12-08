@@ -6,6 +6,15 @@ const PALETTE = [
     { primary: '#E94560', fill: 'rgba(233, 69, 96, 0.10)' }
 ];
 
+// Hover text for the help icons. Each says what the card shows and what the
+// step colours mean.
+const STEP_COLORS_HELP =
+    "Green steps counted, red failed Extole's checks, hollow haven't happened yet.";
+
+export const FRIENDS_HELP_TEXT = `People this person referred. ${STEP_COLORS_HELP}`;
+
+export const OFFERS_HELP_TEXT = `Programs this person is in themselves, not through a referral, and how far they got. ${STEP_COLORS_HELP}`;
+
 function hashProgram(name) {
     if (!name) return 0;
     let h = 0;
@@ -94,20 +103,28 @@ export function describeReward(f, amountLabel) {
     };
 }
 
+// A step that happened is green, one that happened but failed Extole's
+// quality checks is red (its date still shows), and one not reached is hollow.
+export function decorateMilestones(steps) {
+    return (steps || []).map((st) => ({
+        key: st.name,
+        label: st.label,
+        date: st.dateCompleted ? formatShortDate(st.dateCompleted) : null,
+        rowClass: st.failed
+            ? 'milestone-row milestone-row-failed'
+            : st.dateCompleted
+              ? 'milestone-row milestone-row-completed'
+              : 'milestone-row milestone-row-pending'
+    }));
+}
+
 export function decorateFriend(f, amounts) {
     const { status, earned, declined, text, cls, dateText } = describeReward(
         f,
         amounts && amounts[f.program]
     );
     const displayName = f.displayName || f.email || 'Anonymous';
-    const milestones = (f.steps || []).map((st) => ({
-        key: st.name,
-        label: st.label,
-        date: st.dateCompleted ? formatShortDate(st.dateCompleted) : null,
-        rowClass: st.dateCompleted
-            ? 'milestone-row milestone-row-completed'
-            : 'milestone-row milestone-row-pending'
-    }));
+    const milestones = decorateMilestones(f.steps);
     return {
         key: f.personId,
         program: f.program || 'unknown',
@@ -160,14 +177,40 @@ export function mergeReferrers(details, refs) {
     }));
 }
 
+// The referrers whose name, email or program contains every word typed.
+export function filterReferrers(referrers, query) {
+    const words = String(query || '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (words.length === 0) return referrers || [];
+    return (referrers || []).filter((r) => {
+        const text = [r.displayName, r.email, r.program]
+            .join(' ')
+            .toLowerCase();
+        return words.every((w) => text.includes(w));
+    });
+}
+
 export function groupReferrers(referrers) {
     const byProgram = new Map();
     for (const r of referrers || []) {
         const program = r.program || 'unknown';
         if (!byProgram.has(program)) byProgram.set(program, []);
+        const displayName = r.displayName || r.email || 'Anonymous';
+        // What this referrer earned for referring the person, if anything.
+        const reward = r.rewardByProgram && r.rewardByProgram[r.program];
+        const pill = reward
+            ? describeReward({ status: 'rewarded', reward })
+            : null;
         byProgram.get(program).push({
             key: referrerKey(r),
-            displayName: r.displayName || r.email || 'Anonymous',
+            displayName,
+            rewardText: pill ? pill.text : '',
+            rewardClass: pill ? pill.cls : '',
+            rewardTitle: pill
+                ? `${displayName} earned this for the referral`
+                : '',
             sfdcUrl: r.sfdcRecordId
                 ? `/lightning/r/${r.sfdcObjectType}/${r.sfdcRecordId}/view`
                 : null,
@@ -179,4 +222,23 @@ export function groupReferrers(referrers) {
         programStyle: programPillStyle(program),
         referrers: list
     }));
+}
+
+// One block per program the person is in themselves. The program is the key:
+// the server returns each program once.
+export function decorateOffers(programs) {
+    return (programs || []).map((p) => {
+        const reward = describeReward(p, p.amountLabel);
+        const milestones = decorateMilestones(p.steps);
+        return {
+            key: p.program,
+            program: p.program,
+            programStyle: programPillStyle(p.program),
+            rewardText: reward.text,
+            rewardClass: reward.cls,
+            rewardDateText: reward.dateText,
+            milestones,
+            hasMilestones: milestones.length > 0
+        };
+    });
 }
