@@ -12,6 +12,11 @@
 
         <template lwc:elseif={shouldShowEmpty}>
             <div class="person-card empty-card">
+                <c-extole-card-header
+                    label="Extole Referrals"
+                    profile-url={profileUrl}
+                    person-name={displayName}
+                ></c-extole-card-header>
                 <div class="empty-state">
                     <lightning-icon
                         icon-name="utility:user"
@@ -27,6 +32,11 @@
 
         <template lwc:elseif={shouldRender}>
             <div class="person-card">
+                <c-extole-card-header
+                    label="Extole Referrals"
+                    profile-url={profileUrl}
+                    person-name={displayName}
+                ></c-extole-card-header>
                 <div class="card-header">
                     <div class="avatar avatar-lg">
                         <span class="avatar-initials">{initials}</span>

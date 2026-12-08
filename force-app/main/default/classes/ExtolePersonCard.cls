@@ -77,6 +77,9 @@ public with sharing class ExtolePersonCard {
     public class CardData {
         @AuraEnabled
         public String email;
+        // Opens this person's profile in My Extole. Null when unknown.
+        @AuraEnabled
+        public String profileUrl;
         @AuraEnabled
         public String firstName;
         @AuraEnabled
@@ -99,6 +102,28 @@ public with sharing class ExtolePersonCard {
         public List<ReferredBy> referrerRefs = new List<ReferredBy>();
         @AuraEnabled
         public Integer totalReferrers = 0;
+        @AuraEnabled
+        public Boolean hasAnyData = false;
+    }
+
+    public class OwnProgram {
+        @AuraEnabled
+        public String program;
+        @AuraEnabled
+        public Reward reward;
+        @AuraEnabled
+        public String status;
+        @AuraEnabled
+        public List<JourneyStep> steps = new List<JourneyStep>();
+    }
+
+    public class OffersData {
+        @AuraEnabled
+        public String email;
+        @AuraEnabled
+        public String profileUrl;
+        @AuraEnabled
+        public List<OwnProgram> programs = new List<OwnProgram>();
         @AuraEnabled
         public Boolean hasAnyData = false;
     }
