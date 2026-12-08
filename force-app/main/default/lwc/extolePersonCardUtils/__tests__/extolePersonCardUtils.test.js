@@ -4,11 +4,16 @@ import {
     formatShortDate,
     describeReward,
     decorateFriend,
+    decorateMilestones,
+    decorateOffers,
     groupByProgram,
     groupReferrers,
+    filterReferrers,
     mergeReferrers,
     detailsArgs,
-    attachRewards
+    attachRewards,
+    FRIENDS_HELP_TEXT,
+    OFFERS_HELP_TEXT
 } from 'c/extolePersonCardUtils';
 
 describe('helpers', () => {
@@ -287,5 +292,194 @@ describe('mergeReferrers', () => {
         ]);
         expect(out.map((r) => r.program)).toEqual(['a', 'b', 'a']);
         expect(out[0].sfdcRecordId).toBe('003x');
+    });
+});
+
+describe('decorateMilestones', () => {
+    it('marks a completed step with its date and a not-yet step as pending', () => {
+        const rows = decorateMilestones([
+            {
+                name: 'opportunity_closedwon',
+                label: 'Closed Won',
+                dateCompleted: '2026-11-18T08:00:00'
+            },
+            { name: 'payout', label: 'Payout', dateCompleted: null }
+        ]);
+        expect(rows).toEqual([
+            {
+                key: 'opportunity_closedwon',
+                label: 'Closed Won',
+                date: '11/18/26',
+                rowClass: 'milestone-row milestone-row-completed'
+            },
+            {
+                key: 'payout',
+                label: 'Payout',
+                date: null,
+                rowClass: 'milestone-row milestone-row-pending'
+            }
+        ]);
+    });
+
+    it('marks a step that failed quality as failed and still shows its date', () => {
+        const rows = decorateMilestones([
+            {
+                name: 'a',
+                label: 'A',
+                dateCompleted: '2026-10-21T08:00:00',
+                failed: true
+            },
+            {
+                name: 'b',
+                label: 'B',
+                dateCompleted: '2026-10-22T08:00:00',
+                failed: false
+            },
+            { name: 'c', label: 'C', dateCompleted: null, failed: false }
+        ]);
+        expect(rows.map((r) => r.rowClass)).toEqual([
+            'milestone-row milestone-row-failed',
+            'milestone-row milestone-row-completed',
+            'milestone-row milestone-row-pending'
+        ]);
+        expect(rows[0].date).toBe('10/21/26');
+    });
+
+    it('returns no rows when there are no steps', () => {
+        expect(decorateMilestones(null)).toEqual([]);
+        expect(decorateMilestones([])).toEqual([]);
+    });
+});
+
+describe('decorateOffers', () => {
+    const closedWon = {
+        name: 'opportunity_closedwon',
+        label: 'Closed Won',
+        dateCompleted: '2026-11-18T08:00:00'
+    };
+
+    it('shows a rewarded offer with its amount, date and steps', () => {
+        const [offer] = decorateOffers([
+            {
+                program: 'simple-offer-test',
+                status: 'rewarded',
+                reward: {
+                    state: 'FULFILLED',
+                    amountLabel: '$5',
+                    dateEarned: '2026-11-18T08:21:25'
+                },
+                steps: [closedWon]
+            }
+        ]);
+        expect(offer.key).toBe('simple-offer-test');
+        expect(offer.program).toBe('simple-offer-test');
+        expect(offer.programStyle).toMatch(/^background:.*;color:.*;$/);
+        expect(offer.rewardText).toBe('$5 sent');
+        expect(offer.rewardClass).toBe('reward-pill reward-pill-earned');
+        expect(offer.rewardDateText).toBe('11/18/26');
+        expect(offer.hasMilestones).toBe(true);
+        expect(offer.milestones[0].date).toBe('11/18/26');
+    });
+
+    it('shows a declined offer', () => {
+        const [offer] = decorateOffers([
+            { program: 'p', status: 'declined', reward: null, steps: [] }
+        ]);
+        expect(offer.rewardText).toBe('Reward declined');
+        expect(offer.rewardClass).toBe('reward-pill reward-pill-declined');
+        expect(offer.hasMilestones).toBe(false);
+    });
+
+    it('shows no pill for an offer with no decision, and for one whose status is unknown', () => {
+        const offers = decorateOffers([
+            {
+                program: 'a',
+                status: 'pending',
+                reward: null,
+                steps: [closedWon]
+            },
+            { program: 'b', status: null, reward: null, steps: [closedWon] }
+        ]);
+        expect(offers.map((o) => o.rewardText)).toEqual(['', '']);
+        expect(offers.map((o) => o.hasMilestones)).toEqual([true, true]);
+    });
+
+    it('shows what a pending or declined offer pays, and no amount when status is unknown', () => {
+        const offers = decorateOffers([
+            { program: 'a', status: 'pending', amountLabel: '$5', steps: [] },
+            { program: 'b', status: 'declined', amountLabel: '$5', steps: [] },
+            { program: 'c', status: null, amountLabel: '$5', steps: [] },
+            { program: 'd', status: 'pending', steps: [] }
+        ]);
+        expect(offers.map((o) => o.rewardText)).toEqual([
+            '$5 pending',
+            '$5 declined',
+            '',
+            ''
+        ]);
+    });
+
+    it('shows the reward given, not the program amount, once rewarded', () => {
+        const [offer] = decorateOffers([
+            {
+                program: 'a',
+                status: 'rewarded',
+                amountLabel: '$5',
+                reward: { state: 'EARNED', amountLabel: '$10' },
+                steps: []
+            }
+        ]);
+        expect(offer.rewardText).toBe('$10 earned');
+    });
+
+    it('keeps programs apart and returns nothing for no offers', () => {
+        const offers = decorateOffers([
+            { program: 'a', status: 'pending', steps: [] },
+            { program: 'b', status: 'pending', steps: [] }
+        ]);
+        expect(offers.map((o) => o.key)).toEqual(['a', 'b']);
+        expect(decorateOffers(null)).toEqual([]);
+    });
+});
+
+describe('help text', () => {
+    it('explains the step colours on both cards', () => {
+        for (const text of [FRIENDS_HELP_TEXT, OFFERS_HELP_TEXT]) {
+            expect(text).toContain('Green steps counted');
+            expect(text).toContain("red failed Extole's checks");
+            expect(text).toContain("hollow haven't happened yet");
+        }
+        expect(FRIENDS_HELP_TEXT).toContain('People this person referred');
+        expect(OFFERS_HELP_TEXT).toContain('not through a referral');
+    });
+});
+
+describe('filterReferrers', () => {
+    const list = [
+        { displayName: 'Ana Lopez', email: 'ana@x.com', program: 'refer-a' },
+        { displayName: 'Bo Chen', email: 'bo@y.com', program: 'vip-club' },
+        { displayName: null, email: 'cy@x.com', program: 'refer-a' }
+    ];
+
+    it('matches name, email and program, ignoring case', () => {
+        expect(filterReferrers(list, 'LOPEZ')).toEqual([list[0]]);
+        expect(filterReferrers(list, 'bo@y')).toEqual([list[1]]);
+        expect(filterReferrers(list, 'vip')).toEqual([list[1]]);
+        expect(filterReferrers(list, 'cy')).toEqual([list[2]]);
+    });
+
+    it('needs every word to match', () => {
+        expect(filterReferrers(list, 'refer-a x.com')).toEqual([
+            list[0],
+            list[2]
+        ]);
+        expect(filterReferrers(list, 'ana vip')).toEqual([]);
+    });
+
+    it('returns everyone for a blank search and nothing for no list', () => {
+        expect(filterReferrers(list, '  ')).toEqual(list);
+        expect(filterReferrers(list, null)).toEqual(list);
+        expect(filterReferrers(null, 'a')).toEqual([]);
+        expect(filterReferrers(null, '')).toEqual([]);
     });
 });

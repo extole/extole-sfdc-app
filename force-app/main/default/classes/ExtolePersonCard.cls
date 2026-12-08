@@ -24,6 +24,9 @@ public with sharing class ExtolePersonCard {
         public String label;
         @AuraEnabled
         public String dateCompleted;
+        // True when the event happened but failed Extole's quality checks.
+        @AuraEnabled
+        public Boolean failed = false;
     }
 
     public class Friend {
@@ -77,6 +80,9 @@ public with sharing class ExtolePersonCard {
     public class CardData {
         @AuraEnabled
         public String email;
+        // Opens this person's profile in My Extole. Null when unknown.
+        @AuraEnabled
+        public String profileUrl;
         @AuraEnabled
         public String firstName;
         @AuraEnabled
@@ -99,6 +105,31 @@ public with sharing class ExtolePersonCard {
         public List<ReferredBy> referrerRefs = new List<ReferredBy>();
         @AuraEnabled
         public Integer totalReferrers = 0;
+        @AuraEnabled
+        public Boolean hasAnyData = false;
+    }
+
+    public class OwnProgram {
+        @AuraEnabled
+        public String program;
+        @AuraEnabled
+        public Reward reward;
+        @AuraEnabled
+        public String status;
+        // What the program pays when this person has no reward of their own yet.
+        @AuraEnabled
+        public String amountLabel;
+        @AuraEnabled
+        public List<JourneyStep> steps = new List<JourneyStep>();
+    }
+
+    public class OffersData {
+        @AuraEnabled
+        public String email;
+        @AuraEnabled
+        public String profileUrl;
+        @AuraEnabled
+        public List<OwnProgram> programs = new List<OwnProgram>();
         @AuraEnabled
         public Boolean hasAnyData = false;
     }
